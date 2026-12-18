@@ -1,0 +1,238 @@
+modules:
+  # ---------------------------------------------------------------------------
+  # Rovo agent: guides a quality engineer through a CAPA investigation.
+  # ---------------------------------------------------------------------------
+  rovo:agent:
+    - key: capa-copilot-agent
+      name: CAPA Copilot
+      description: >
+        Guides quality engineers through CAPA (Corrective and Preventive Action)
+        for manufacturing nonconformances, using similar past cases from Jira and
+        SOPs from Confluence. Every claim is cited and nothing is executed without
+        human approval.
+      icon: resource:assets;never-twice-icon.svg
+      prompt: resource:agent-prompt;prompt.txt
+      conversationStarters:
+        - Help me run a CAPA for this issue
+        - Walk me through a 5 Whys root cause analysis
+        - Which SOPs apply to this nonconformance?
+        - Launch the approved CAPA
+      actions:
+        - get-capa-context
+        - find-sops
+        - save-capa-draft
+        - launch-capa
+
+  action:
+    - key: get-capa-context
+      name: Get CAPA context
+      function: actionGetContext
+      actionVerb: GET
+      description: >
+        Returns the nonconformance facts, rule-based risk, most similar past cases with
+        root causes, recurrence stats and current CAPA status. Call this first.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: The Jira issue key, e.g. QMS-13. Only needed if the conversation has no issue context.
+
+    - key: find-sops
+      name: Find relevant SOPs
+      function: actionFindSops
+      actionVerb: GET
+      description: >
+        Finds Confluence SOPs relevant to the current nonconformance and returns their
+        titles, links and key content, to ground the analysis in procedures.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: The Jira issue key. Only needed if the conversation has no issue context.
+        query:
+          title: Extra keywords
+          type: string
+          required: false
+          description: Optional extra search keywords, e.g. "mold temperature dryer".
+
+    - key: save-capa-draft
+      name: Save CAPA draft for approval
+      function: actionSaveDraft
+      actionVerb: UPDATE
+      description: >
+        Saves the root cause analysis and proposed CAPA plan as a DRAFT for the engineer
+        to review and approve in the CAPA Copilot panel. Creates no tasks.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: The Jira issue key. Only needed if the conversation has no issue context.
+        problemStatement:
+          title: Problem statement
+          type: string
+          required: true
+          description: One or two sentences, what/where/when/how many.
+        fiveWhys:
+          title: Five whys
+          type: string
+          required: true
+          description: >
+            The 5 Whys chain, one line per why, formatted "Why 1: question -> answer [source]".
+            Use [hypothesis] instead of a source when the answer is not backed by a ticket or SOP.
+        rootCause:
+          title: Root cause
+          type: string
+          required: true
+          description: The most likely root cause in one sentence.
+        correctiveAction:
+          title: Corrective action
+          type: string
+          required: true
+          description: One action that fixes the current problem and its cause.
+        preventiveAction:
+          title: Preventive action
+          type: string
+          required: true
+          description: One action that prevents recurrence on this and similar lines or products.
+        effectivenessDays:
+          title: Effectiveness check (days)
+          type: integer
+          required: false
+          description: Days after launch to verify effectiveness. Leave empty to use the statistical minimum the server computes from past cases.
+        citations:
+          title: Sources
+          type: string
+          required: false
+          description: Comma-separated list of the issue keys and SOP IDs used as evidence.
+
+    - key: launch-capa
+      name: Launch approved CAPA
+      function: actionLaunch
+      actionVerb: CREATE
+      description: >
+        Executes an APPROVED CAPA: creates action sub-tasks, links similar cases, publishes
+        the Confluence report, schedules the effectiveness check. Refuses without approval.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: The Jira issue key. Only needed if the conversation has no issue context.
+
+  # ---------------------------------------------------------------------------
+  # Issue panel: risk, similar cases, SOPs, CAPA plan approval, audit trail.
+  # ---------------------------------------------------------------------------
+  jira:issuePanel:
+    - key: never-twice-panel
+      title: CAPA Copilot
+      icon: resource:assets;never-twice-icon.svg
+      resource: panel
+      resolver:
+        function: panelResolver
+      render: native
+
+  # Admin page: pick project/space and load or remove demo data.
+  jira:adminPage:
+    - key: never-twice-admin
+      title: CAPA Copilot setup
+      resource: admin
+      resolver:
+        function: adminResolver
+      render: native
+
+  # Project page: CAPA overview (KPIs, open CAPAs, failure hotspots) for quality leads.
+  jira:projectPage:
+    - key: never-twice-overview
+      title: CAPA overview
+      icon: resource:assets;never-twice-icon.svg
+      resource: overview
+      resolver:
+        function: overviewResolver
+      render: native
+
+  # Automatic triage: comments risk and recurrence on new nonconformances.
+  trigger:
+    - key: never-twice-issue-created
+      function: onIssueCreated
+      events:
+        - avi:jira:created:issue
+
+    # SOP watcher: re-checks the CAPAs that rely on an SOP when the page changes.
+    - key: never-twice-sop-updated
+      function: onPageUpdated
+      events:
+        - avi:confluence:updated:page
+
+  # Atlassian-hosted LLM used to extract failure mode / component from reports.
+  llm:
+    - key: never-twice-llm
+      model:
+        - claude
+
+  # Daily effectiveness check for launched CAPAs.
+  scheduledTrigger:
+    - key: never-twice-daily-check
+      function: effectivenessCheck
+      interval: day
+
+  function:
+    - key: panelResolver
+      handler: index.panelResolverHandler
+    - key: adminResolver
+      handler: index.adminResolverHandler
+    - key: overviewResolver
+      handler: index.overviewResolverHandler
+    - key: onIssueCreated
+      handler: index.onIssueCreated
+    - key: actionGetContext
+      handler: index.actionGetContext
+    - key: actionFindSops
+      handler: index.actionFindSops
+    - key: actionSaveDraft
+      handler: index.actionSaveDraft
+    - key: actionLaunch
+      handler: index.actionLaunch
+    - key: effectivenessCheck
+      handler: index.scheduledEffectivenessCheck
+    - key: onPageUpdated
+      handler: index.onPageUpdated
+
+resources:
+  - key: panel
+    path: src/frontend/panel.jsx
+  - key: admin
+    path: src/frontend/admin.jsx
+  - key: overview
+    path: src/frontend/overview.jsx
+  - key: assets
+    path: assets
+  - key: agent-prompt
+    path: src/agent
+
+app:
+  runtime:
+    name: nodejs26.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/06975952-773b-43d0-9f4e-cd119badd69c
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - storage:app
+    - search:confluence
+    - read:page:confluence
+    - write:page:confluence
+    - delete:page:confluence
+    - read:space:confluence
+    - read:confluence-content.summary
