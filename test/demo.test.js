@@ -113,3 +113,27 @@ test('demo: the agent cannot save an effectiveness window too short to prove any
   const longer = await saveDraft(newKey, { ...draft, effectivenessDays: 120 }, { analysis: a, sops: [] });
   assert.equal(longer.ok, true);
 });
+
+test('demo: confirming the same draft twice in Rovo saves it once', async () => {
+  const { saveDraft } = await import('../src/lib/workflow');
+  const { getCapa } = await import('../src/lib/store');
+  const a = await analysis();
+  const draft = {
+    problemStatement: `Cracks on catheter housings, Line 3 [${newKey}]`,
+    fiveWhys: 'Why 1: mold too cold after the chiller service [hypothesis]',
+    rootCause: 'No startup verification after chiller maintenance, second wording [hypothesis]',
+    correctiveAction: 'Verify mold temperature before restart [hypothesis]',
+    preventiveAction: 'Add a startup verification step to the SOP [hypothesis]',
+  };
+  const first = await saveDraft(newKey, draft, { analysis: a, sops: [] });
+  assert.equal(first.ok, true);
+  const before = (await getCapa(newKey)).audit.length;
+  const again = await saveDraft(newKey, { ...draft }, { analysis: a, sops: [] });
+  assert.equal(again.ok, true);
+  assert.equal(again.unchanged, true);
+  assert.match(again.message, /already saved/);
+  assert.equal((await getCapa(newKey)).audit.length, before);
+  const changed = await saveDraft(newKey, { ...draft, rootCause: 'Different cause [hypothesis]' }, { analysis: a, sops: [] });
+  assert.equal(changed.unchanged, undefined);
+  assert.equal((await getCapa(newKey)).audit.length, before + 1);
+});

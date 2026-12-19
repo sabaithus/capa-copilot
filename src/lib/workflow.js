@@ -91,6 +91,16 @@ export function cleanDraftText(draft) {
   return out;
 }
 
+/** True when the agent sends the draft that is already stored and no person has edited it since. */
+export function isSameDraft(existing, draft) {
+  if (!existing?.draft || existing.status !== STATUS.DRAFT || existing.proposed) return false;
+  const norm = (v) => String(v || '').replace(/\s+/g, ' ').trim();
+  const fields = ['problemStatement', 'fiveWhys', 'rootCause', 'correctiveAction', 'preventiveAction'];
+  if (fields.some((f) => norm(existing.draft[f]) !== norm(draft[f]))) return false;
+  const asked = Number(draft.effectivenessDays) > 0 ? Math.round(Number(draft.effectivenessDays)) : null;
+  return asked === null || asked === existing.draft.effectivenessDays;
+}
+
 export const saveDraft = (issueKey, rawDraft, opts) => withCapaLock(issueKey, () => saveDraftUnlocked(issueKey, rawDraft, opts));
 
 async function saveDraftUnlocked(issueKey, rawDraft, { analysis, sops }) {
@@ -104,6 +114,21 @@ async function saveDraftUnlocked(issueKey, rawDraft, { analysis, sops }) {
   }
   if ([STATUS.LAUNCHED, STATUS.EFFECTIVE].includes(existing.status)) {
     return { ok: false, message: `CAPA for ${issueKey} is already ${existing.status}; a new draft cannot replace it.` };
+  }
+
+  // Rovo can leave its confirmation card on screen after the first click, and a second click
+  // sends the same draft again. Saving it twice would add a duplicate audit entry and clear
+  // reviewer decisions for no reason, so an unchanged draft is acknowledged, not re-saved.
+  if (isSameDraft(existing, draft)) {
+    return {
+      ok: true,
+      unchanged: true,
+      message:
+        `This exact draft is already saved on ${issueKey} and is waiting for human review in the CAPA Copilot panel; nothing was changed and no new audit entry was written. ` +
+        'Tell the engineer the draft is saved and there is no need to confirm it again.',
+      effectivenessCriterion: existing.draft.criterion || null,
+      humanErrorWarning: existing.draft.humanErrorWarning || null,
+    };
   }
 
   const citations = checkCitations(issueKey, draft, analysis, sops);

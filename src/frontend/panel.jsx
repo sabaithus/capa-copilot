@@ -347,6 +347,7 @@ const PlanTab = ({ data, busy, run, message }) => {
 const Readiness = ({ readiness, busy, run, edits = null }) => {
   const [gapFor, setGapFor] = useState(null); // gate id whose gap reason is being written
   const [gapNote, setGapNote] = useState('');
+  const [reopened, setReopened] = useState([]); // decided checks the reviewer chose to change
   if (!readiness) return null;
   const open = readiness.results.filter((r) => !r.ok);
   const passable = readiness.results.filter((r) => r.judgement && !r.confirmed && r.proposed && !r.gapOnly);
@@ -369,7 +370,12 @@ const Readiness = ({ readiness, busy, run, edits = null }) => {
       ) : null}
       <DynamicTable
         head={{ cells: [{ key: 's', content: '' }, { key: 'c', content: 'Check' }, { key: 'd', content: 'Finding' }] }}
-        rows={[...open, ...readiness.results.filter((r) => r.ok)].map((r) => ({
+        rows={[
+          // Undecided checks first, so the next decision is always at the top; decided ones sink below.
+          ...readiness.results.filter((r) => r.judgement && !r.confirmed),
+          ...open.filter((r) => !(r.judgement && !r.confirmed)),
+          ...readiness.results.filter((r) => r.ok),
+        ].map((r) => ({
           key: r.id,
           cells: [
             {
@@ -397,10 +403,15 @@ const Readiness = ({ readiness, busy, run, edits = null }) => {
               content: (
                 <Stack space="space.050">
                   <Text size="small">{r.detail}</Text>
-                  {r.judgement && run ? (
+                  {r.judgement && run && r.confirmed && !reopened.includes(r.id) ? (
+                    <Button appearance="subtle" spacing="compact" isDisabled={Boolean(busy)} onClick={() => setReopened([...reopened, r.id])}>
+                      Change decision
+                    </Button>
+                  ) : null}
+                  {r.judgement && run && (!r.confirmed || reopened.includes(r.id)) && gapFor !== r.id ? (
                     <Inline space="space.100">
                       {r.gapOnly ? null : (
-                        <Button appearance="link" spacing="none" isDisabled={Boolean(busy)} onClick={() => run('confirm', () => invoke('confirmCheck', { gateId: r.id, ok: true, edits }), 'Check confirmed for this version of the plan.')}>
+                        <Button appearance="link" spacing="none" isDisabled={Boolean(busy)} onClick={() => run('confirm', async () => { const out = await invoke('confirmCheck', { gateId: r.id, ok: true, edits }); setReopened(reopened.filter((x) => x !== r.id)); return out; }, 'Check confirmed for this version of the plan.')}>
                           Confirm pass
                         </Button>
                       )}
@@ -414,7 +425,7 @@ const Readiness = ({ readiness, busy, run, edits = null }) => {
                       <Textfield aria-label="Why is this a gap?" placeholder="Why is this a gap? (recorded with your name)" value={gapNote} onChange={(e) => setGapNote(e.target.value)} />
                       <Button
                         isDisabled={Boolean(busy) || gapNote.trim().length < 5}
-                        onClick={() => run('confirm', async () => { await invoke('confirmCheck', { gateId: r.id, ok: false, note: gapNote.trim(), edits }); setGapFor(null); }, 'Recorded as a gap, with your reason, for this version of the plan.')}
+                        onClick={() => run('confirm', async () => { const out = await invoke('confirmCheck', { gateId: r.id, ok: false, note: gapNote.trim(), edits }); setGapFor(null); setReopened(reopened.filter((x) => x !== r.id)); return out; }, 'Recorded as a gap, with your reason, for this version of the plan.')}
                       >
                         Record gap
                       </Button>
