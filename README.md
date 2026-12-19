@@ -53,7 +53,7 @@ npm install
 npm test
 ```
 
-156 tests run the real workflow against an in-memory Jira, Confluence and KVS: approval gate, permission checks, fabricated-citation rejection, idempotent and parallel launches, effectiveness verdicts and reopen, the statistics against hand-checked values, the SOP watch, the Jira-history witness, and the change test on simulated plants (false "associated" rate and power), the whole demo scenario with the numbers it shows (106-day window, longer than the 90 days the demo SOP allows, chart flagged 86 days earlier, chiller p = 0.022 on the history before the case and only on the 7-day window), simulations that keep the false "effective" rate and the false "rising" trend at about alpha, and the panel, setup page and overview rendered on the demo data so a UI error cannot leave a blank panel.
+157 tests run the real workflow against an in-memory Jira, Confluence and KVS: approval gate, permission checks, fabricated-citation rejection, idempotent and parallel launches, effectiveness verdicts and reopen, the statistics against hand-checked values, the SOP watch, the Jira-history witness, and the change test on simulated plants (false "associated" rate and power), the whole demo scenario with the numbers it shows (106-day window, longer than the 90 days the demo SOP allows, chart flagged 86 days earlier, chiller p = 0.022 on the history before the case and only on the 7-day window), simulations that keep the false "effective" rate and the false "rising" trend at about alpha, and the panel, setup page and overview rendered on the demo data so a UI error cannot leave a blank panel.
 
 ## Limitations
 
